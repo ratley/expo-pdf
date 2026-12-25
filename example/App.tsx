@@ -89,6 +89,7 @@ function Viewer() {
 		if (!source) return;
 		try {
 			await shareAsync(source);
+			record("share opened");
 		} catch (error) {
 			record(`share failed: ${(error as Error).message}`);
 		}

@@ -310,6 +310,7 @@ class ExpoPdfView(context: Context, appContext: AppContext) :
 
   private fun recycleDocument() {
     try { pdfView.recycle() } catch (t: Throwable) { Log.w("ExpoPdf", "recycle failed", t) }
+    pdfView.invalidate()
     loaded = false
   }
 }
