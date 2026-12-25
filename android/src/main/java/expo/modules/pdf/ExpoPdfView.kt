@@ -106,9 +106,11 @@ class ExpoPdfView(context: Context, appContext: AppContext) :
     isLoading = true
     pendingReload = false
     recycleAfterLoad = false
+    val startPage0 = lastPage0 ?: initialPage0 ?: 0
+    lastPage0 = null
     try {
       pdfView.fromUri(uri)
-        .defaultPage(initialPage0 ?: 0)
+        .defaultPage(startPage0)
         .spacing(spacingDp)
         .enableSwipe(enableSwipe)
         .swipeHorizontal(false)
@@ -284,7 +286,6 @@ class ExpoPdfView(context: Context, appContext: AppContext) :
     recycleAfterLoad = false
     if (reloadOnAttach) {
       reloadOnAttach = false
-      initialPage0 = lastPage0 ?: initialPage0
       load()
     }
   }
