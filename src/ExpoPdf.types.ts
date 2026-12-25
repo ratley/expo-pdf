@@ -5,14 +5,6 @@ export type OnLoadEventPayload = {
 	pageCount: number;
 };
 
-export type ExpoPdfModuleEvents = {
-	onChange: (params: ChangeEventPayload) => void;
-};
-
-export type ChangeEventPayload = {
-	value: string;
-};
-
 export type ExpoPdfViewProps = {
     source: string; // http(s) URL, file path, or file URL
     page?: number; // 1-based index
@@ -60,7 +52,6 @@ export type ExpoPdfViewProps = {
 
 export type ShareParams = {
 	source: string;
-	rect?: { x: number; y: number; width: number; height: number };
 };
 
 export type ThumbnailParams = {

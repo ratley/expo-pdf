@@ -3,9 +3,7 @@
 	"compilerOptions": {
 		"strict": true,
 		"paths": {
-			"expo-pdf": ["../src/index"],
-			"expo-pdf/*": ["../src/*"],
-			"@/*": ["./*"]
+			"@ratley/expo-pdf": ["../src/index"]
 		}
 	}
 }

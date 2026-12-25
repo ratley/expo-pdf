@@ -12,56 +12,26 @@ internal struct ThumbnailParams: Record {
 }
 
 public class ExpoPdfModule: Module {
-  // Each module class must implement the definition function. The definition consists of components
-  // that describes the module's functionality and behavior.
-  // See https://docs.expo.dev/modules/module-api for more details about available components.
   public func definition() -> ModuleDefinition {
-    // Sets the name of the module that JavaScript code will use to refer to the module. Takes a string as an argument.
-    // Can be inferred from module's class name, but it's recommended to set it explicitly for clarity.
-    // The module will be accessible from `requireNativeModule('ExpoPdf')` in JavaScript.
     Name("ExpoPdf")
-
-    // Sets constant properties on the module. Can take a dictionary or a closure that returns a dictionary.
-    Constants([
-      "PI": Double.pi
-    ])
-
-    // Defines event names that the module can send to JavaScript.
-    Events("onChange")
-
-    // Defines a JavaScript synchronous function that runs the native code on the JavaScript thread.
-    Function("hello") {
-      return "Hello world! 👋"
-    }
-
-    // Defines a JavaScript function that always returns a Promise and whose native code
-    // is by default dispatched on the different thread than the JavaScript runtime runs on.
-    AsyncFunction("setValueAsync") { (value: String) in
-      // Send an event to JavaScript.
-      self.sendEvent("onChange", [
-        "value": value
-      ])
-    }
 
     // Share the provided source (http(s) or file:// or path)
     AsyncFunction("shareAsync") { (source: String) in
-      guard let controller = appContext?.utilities?.currentViewController() else { return }
+      guard let controller = self.appContext?.utilities?.currentViewController() else { return }
       let url: URL
       if let remote = URL(string: source), remote.scheme == "http" || remote.scheme == "https" || remote.scheme == "file" {
         url = remote
       } else {
         url = URL(fileURLWithPath: source)
       }
-      DispatchQueue.main.async {
-        let activity = UIActivityViewController(activityItems: [url], applicationActivities: nil)
-        if let popover = activity.popoverPresentationController {
-          popover.sourceView = controller.view
-          popover.sourceRect = CGRect(x: controller.view.bounds.midX, y: controller.view.bounds.midY, width: 1, height: 1)
-          popover.permittedArrowDirections = []
-        }
-        controller.present(activity, animated: true)
+      let activity = UIActivityViewController(activityItems: [url], applicationActivities: nil)
+      if let popover = activity.popoverPresentationController {
+        popover.sourceView = controller.view
+        popover.sourceRect = CGRect(x: controller.view.bounds.midX, y: controller.view.bounds.midY, width: 1, height: 1)
+        popover.permittedArrowDirections = []
       }
-    }
+      controller.present(activity, animated: true)
+    }.runOnQueue(.main)
 
     // Render a page thumbnail and return as data URL (PNG)
     AsyncFunction("getPageThumbnailAsync") { (params: ThumbnailParams) -> String in
@@ -91,6 +61,7 @@ public class ExpoPdfModule: Module {
       let drawScale = min(target.width / pageRect.width, target.height / pageRect.height)
       let drawSize = CGSize(width: pageRect.width * drawScale, height: pageRect.height * drawScale)
 
+      let pageImage = pdfPage.thumbnail(of: drawSize, for: .mediaBox)
       let format = UIGraphicsImageRendererFormat.default()
       format.scale = 1 // we already included scale in target size
       let renderer = UIGraphicsImageRenderer(size: target, format: format)
@@ -99,11 +70,7 @@ public class ExpoPdfModule: Module {
         ctx.cgContext.setFillColor(UIColor.white.cgColor)
         ctx.cgContext.fill(CGRect(origin: .zero, size: target))
         let origin = CGPoint(x: (target.width - drawSize.width)/2, y: (target.height - drawSize.height)/2)
-        ctx.cgContext.saveGState()
-        ctx.cgContext.translateBy(x: origin.x, y: origin.y)
-        ctx.cgContext.scaleBy(x: drawScale, y: drawScale)
-        pdfPage.draw(with: .mediaBox, to: ctx.cgContext)
-        ctx.cgContext.restoreGState()
+        pageImage.draw(in: CGRect(origin: origin, size: drawSize))
       }
 
       guard let data = image.pngData() else { throw GenericException("Failed to encode PNG") }

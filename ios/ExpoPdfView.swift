@@ -110,6 +110,9 @@ class ExpoPdfView: ExpoView {
     if source.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
       return
     }
+    if source != currentSource {
+      pdfView.document = nil
+    }
     currentSource = source
     // data: URL (base64 or URL-encoded)
     if source.hasPrefix("data:") {
@@ -308,29 +311,31 @@ class ExpoPdfView: ExpoView {
       return
     }
 
-    let task = URLSession.shared.dataTask(with: url) { data, response, error in
+    let requestedSource = currentSource
+    let task = URLSession.shared.dataTask(with: url) { [weak self] data, response, error in
+      guard let self else { return }
       if let error = error {
-        self.sendError("Network error: \(error.localizedDescription)")
+        self.sendError("Network error: \(error.localizedDescription)", ifSourceIs: requestedSource)
+        return
+      }
+      if let http = response as? HTTPURLResponse, !(200..<300).contains(http.statusCode) {
+        self.sendError("HTTP \(http.statusCode) from \(url.absoluteString)", ifSourceIs: requestedSource)
         return
       }
       guard let data = data else {
-        self.sendError("No data received from \(url.absoluteString)")
+        self.sendError("No data received from \(url.absoluteString)", ifSourceIs: requestedSource)
         return
       }
-      if self.cachePolicy == "disk", let dest = self.cachedFileURL(for: url) {
-        do {
-          try self.ensureCacheDir()
-          try data.write(to: dest, options: .atomic)
-        } catch {
-          // ignore cache write errors
-        }
+      if self.cachePolicy == "disk" {
+        self.writeToCacheBestEffort(data, for: url)
       }
       guard let doc = PDFDocument(data: data) else {
-        self.sendError("Failed to parse PDF from data at \(url.absoluteString)")
+        self.sendError("Failed to parse PDF from data at \(url.absoluteString)", ifSourceIs: requestedSource)
         return
       }
       DispatchQueue.main.async {
-        self.handleLoadedDocument(doc, sourceString: self.currentSource ?? url.absoluteString)
+        guard self.currentSource == requestedSource else { return }
+        self.handleLoadedDocument(doc, sourceString: requestedSource ?? url.absoluteString)
       }
     }
     task.resume()
@@ -407,6 +412,13 @@ class ExpoPdfView: ExpoView {
     }
   }
 
+  private func sendError(_ message: String, ifSourceIs source: String?) {
+    DispatchQueue.main.async {
+      guard self.currentSource == source else { return }
+      self.onError(["message": message])
+    }
+  }
+
   private func loadDataURLString(_ dataUrl: String) {
     guard let comma = dataUrl.firstIndex(of: ",") else {
       sendError("Invalid data URL")
@@ -446,6 +458,12 @@ class ExpoPdfView: ExpoView {
 
   private func cacheDirectoryURL() -> URL? {
     FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first?.appendingPathComponent("ExpoPdfCache", isDirectory: true)
+  }
+
+  private func writeToCacheBestEffort(_ data: Data, for url: URL) {
+    guard let dest = cachedFileURL(for: url) else { return }
+    try? ensureCacheDir()
+    try? data.write(to: dest, options: .atomic)
   }
 
   private func ensureCacheDir() throws {

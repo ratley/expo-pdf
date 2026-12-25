@@ -1,282 +1,224 @@
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { useEvent } from "expo";
-import ExpoPdf, { getPageThumbnailAsync } from "expo-pdf";
-import { useCallback, useEffect, useState } from "react";
-import {
-	ActivityIndicator,
-	Image,
-	ScrollView,
-	Text,
-	TextInput,
-	TouchableOpacity,
-	View,
-} from "react-native";
+import { PdfView, type PdfViewRef, clearCacheAsync, getPageThumbnailAsync, shareAsync } from "@ratley/expo-pdf";
+import { Asset } from "expo-asset";
+import { useEffect, useRef, useState } from "react";
+import { Image, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
-import PdfViewer from "./components/PDFViewerLayout";
 
-function titleFromUrl(input: string): string | undefined {
-	try {
-		const url = new URL(input);
-		const pathname = url.pathname || "";
-		const last = pathname.split("/").filter(Boolean).pop();
-		if (last) return decodeURIComponent(last);
-		// Fallback to host
-		return url.host || undefined;
-	} catch {
-		// Not a valid URL; maybe it's a file path
-		const parts = input.split("/").filter(Boolean);
-		const last = parts.pop();
-		return last || undefined;
+const REMOTE_URL =
+	"https://raw.githubusercontent.com/ratley/expo-pdf/1ff1fefc338b9b7ee560a1a1b9c26f9bb6fe3b42/example/assets/test-pages.pdf";
+
+type DocumentId = "local" | "locked" | "remote" | "missing";
+
+const DOCUMENTS: { id: DocumentId; label: string }[] = [
+	{ id: "local", label: "12 pages" },
+	{ id: "locked", label: "Locked" },
+	{ id: "remote", label: "Remote" },
+	{ id: "missing", label: "Broken" },
+];
+
+async function resolveSource(id: DocumentId): Promise<string> {
+	switch (id) {
+		case "local":
+			return localUri(require("./assets/test-pages.pdf"));
+		case "locked":
+			return localUri(require("./assets/test-locked.pdf"));
+		case "remote":
+			return REMOTE_URL;
+		case "missing":
+			return "https://raw.githubusercontent.com/ratley/expo-pdf/master/does-not-exist.pdf";
 	}
 }
 
-import { ThemeProvider } from "./providers/ThemeProvider";
-
-export const queryClient = new QueryClient();
+async function localUri(module: number): Promise<string> {
+	const [asset] = await Asset.loadAsync(module);
+	if (!asset.localUri) throw new Error("Asset has no local file");
+	return asset.localUri;
+}
 
 export default function App() {
-	const onChangePayload = useEvent(ExpoPdf, "onChange");
-
-	// Demo documents
-	const documents = [
-		{
-			id: "adobe",
-			title: "Adobe Sample",
-			source:
-				"https://www.adobe.com/support/products/enterprise/knowledgecenter/media/c4611_sample_explain.pdf",
-		},
-
-		// Note: Avoid hosting-dependent protected PDFs that block direct download.
-		// Use the Custom URL field below or a local file path for password testing.
-	];
-
-	// Thumbnails for the list
-	const [thumbs, setThumbs] = useState<Record<string, string>>({});
-	const [loadingThumbs, setLoadingThumbs] = useState<boolean>(false);
-	const [customUrl, setCustomUrl] = useState<string>("");
-
-	const withTimeout = useCallback(
-		<T,>(p: Promise<T>, ms = 8000): Promise<T> => {
-			return new Promise<T>((resolve, reject) => {
-				const t = setTimeout(() => reject(new Error("timeout")), ms);
-				p.then((v) => {
-					clearTimeout(t);
-					resolve(v);
-				}).catch((e) => {
-					clearTimeout(t);
-					reject(e);
-				});
-			});
-		},
-		[],
-	);
-
-	useEffect(() => {
-		let mounted = true;
-		(async () => {
-			setLoadingThumbs(true);
-			const results: Record<string, string> = {};
-			for (const doc of documents) {
-				try {
-					const dataUrl = await withTimeout(
-						getPageThumbnailAsync({
-							source: doc.source,
-							page: 1,
-							width: 200,
-							height: 260,
-							scale: 2,
-						}),
-						8000,
-					);
-					results[doc.id] = dataUrl;
-				} catch {
-					// ignore
-				}
-			}
-			if (mounted) setThumbs(results);
-			if (mounted) setLoadingThumbs(false);
-		})();
-		return () => {
-			mounted = false;
-		};
-	}, [withTimeout]);
-
-	// Modal PDF viewer state
-	const [selected, setSelected] = useState<null | {
-		title: string;
-		source: string;
-	}>(null);
-
 	return (
-		<QueryClientProvider client={queryClient}>
-			<SafeAreaProvider>
-				<ThemeProvider>
-					<SafeAreaView style={styles.container} edges={["top", "left", "right"]}>
-						<ScrollView style={styles.container}>
-							<Text style={styles.header}>Module API Example</Text>
-							<Group name="Documents">
-								<View style={{ marginBottom: 16 }}>
-									<Text style={{ marginBottom: 8 }}>
-										Enter a direct PDF URL (works with password-protected PDFs
-										that allow direct download), then tap Open.
-									</Text>
-									<View
-										style={{
-											flexDirection: "row",
-											gap: 8,
-											alignItems: "center",
-										}}
-									>
-										<TextInput
-											value={customUrl}
-											onChangeText={setCustomUrl}
-											placeholder="https://example.com/your.pdf"
-											autoCapitalize="none"
-											autoCorrect={false}
-											placeholderTextColor="#666"
-											style={{
-												flex: 1,
-												backgroundColor: "#f3f3f3",
-												paddingHorizontal: 10,
-												height: 40,
-												borderRadius: 6,
-												color: "#111",
-											}}
-										/>
-										<TouchableOpacity
-											onPress={() => {
-												if (customUrl.trim().length > 0) {
-													const src = customUrl.trim();
-													setSelected({
-														title: titleFromUrl(src) || "",
-														source: src,
-													});
-												}
-											}}
-											style={{
-												backgroundColor: "#111",
-												paddingHorizontal: 12,
-												height: 40,
-												borderRadius: 6,
-												justifyContent: "center",
-											}}
-										>
-											<Text style={{ color: "#fff", fontWeight: "600" }}>
-												Open
-											</Text>
-										</TouchableOpacity>
-									</View>
-								</View>
-								{loadingThumbs ? (
-									<View style={{ padding: 20 }}>
-										<ActivityIndicator />
-										<Text>Generating thumbnails…</Text>
-									</View>
-								) : (
-									<View style={{ flexDirection: "row", flexWrap: "wrap" }}>
-										{documents.map((doc) => (
-											<TouchableOpacity
-												key={doc.id}
-												activeOpacity={0.8}
-												onPress={() => {
-													setSelected({ title: doc.title, source: doc.source });
-												}}
-												style={{
-													width: 160,
-													marginRight: 12,
-													marginBottom: 16,
-												}}
-											>
-												<View
-													style={{
-														width: 160,
-														height: 210,
-														backgroundColor: "#ddd",
-														borderRadius: 8,
-														overflow: "hidden",
-														alignItems: "center",
-														justifyContent: "center",
-													}}
-												>
-													{thumbs[doc.id] ? (
-														<Image
-															source={{ uri: thumbs[doc.id] }}
-															style={{ width: 160, height: 210 }}
-														/>
-													) : (
-														<ActivityIndicator />
-													)}
-												</View>
-												<Text style={{ marginTop: 6, maxWidth: 160 }}>
-													{doc.title}
-												</Text>
-											</TouchableOpacity>
-										))}
-									</View>
-								)}
-							</Group>
-							{/* <Group name="Constants">
-                    <Text>{ExpoPdf.PI}</Text>
-                </Group> */}
-							{/* <Group name="Functions">
-                    <Text>{ExpoPdf.hello()}</Text>
-                </Group>
-                <Group name="Async functions">
-                    <Button
-                        title="Set value"
-                        onPress={async () => {
-                            await ExpoPdf.setValueAsync("Hello from JS!");
-                        }}
-                    />
-                </Group>
-                <Group name="Events">
-                    <Text>{onChangePayload?.value}</Text>
-                </Group> */}
-
-							<PdfViewer
-								visible={!!selected}
-								onClose={() => setSelected(null)}
-								source={selected?.source ?? ""}
-								title={selected?.title}
-							/>
-						</ScrollView>
-					</SafeAreaView>
-				</ThemeProvider>
-			</SafeAreaProvider>
-		</QueryClientProvider>
+		<SafeAreaProvider>
+			<SafeAreaView style={styles.screen} edges={["top", "left", "right", "bottom"]}>
+				<Viewer />
+			</SafeAreaView>
+		</SafeAreaProvider>
 	);
 }
 
-function Group(props: { name: string; children: React.ReactNode }) {
+function Viewer() {
+	const ref = useRef<PdfViewRef>(null);
+	const [documentId, setDocumentId] = useState<DocumentId>("local");
+	const [source, setSource] = useState<string | null>(null);
+	const [mounted, setMounted] = useState(true);
+	const [page, setPage] = useState(0);
+	const [pageCount, setPageCount] = useState(0);
+	const [passwordDraft, setPasswordDraft] = useState("");
+	const [password, setPassword] = useState<string | undefined>();
+	const [thumbnail, setThumbnail] = useState<string | null>(null);
+	const [log, setLog] = useState<string[]>([]);
+
+	const record = (line: string) => setLog((previous) => [line, ...previous].slice(0, 6));
+
+	useEffect(() => {
+		let active = true;
+		setSource(null);
+		setPage(0);
+		setPageCount(0);
+		setPassword(undefined);
+		setPasswordDraft("");
+		setThumbnail(null);
+		resolveSource(documentId)
+			.then((resolved) => active && setSource(resolved))
+			.catch((error: Error) => record(`resolve failed: ${error.message}`));
+		return () => {
+			active = false;
+		};
+	}, [documentId]);
+
+	const makeThumbnail = async () => {
+		if (!source) return;
+		try {
+			setThumbnail(await getPageThumbnailAsync({ source, page: 2, width: 90, height: 116 }));
+			record("thumbnail ok");
+		} catch (error) {
+			record(`thumbnail failed: ${(error as Error).message}`);
+		}
+	};
+
+	const share = async () => {
+		if (!source) return;
+		try {
+			await shareAsync(source);
+			record("share opened");
+		} catch (error) {
+			record(`share failed: ${(error as Error).message}`);
+		}
+	};
+
 	return (
-		<View style={styles.group}>
-			<Text style={styles.groupHeader}>{props.name}</Text>
-			{props.children}
+		<View style={styles.screen}>
+			<View style={styles.row}>
+				{DOCUMENTS.map((doc) => (
+					<Button
+						key={doc.id}
+						label={doc.label}
+						selected={doc.id === documentId}
+						onPress={() => setDocumentId(doc.id)}
+					/>
+				))}
+			</View>
+
+			<View style={styles.viewer}>
+				{mounted && source ? (
+					<PdfView
+						ref={ref}
+						style={styles.pdf}
+						source={source}
+						password={password}
+						nativePasswordPrompt={false}
+						spacing={8}
+						onLoad={(event) => {
+							setPageCount(event.nativeEvent.pageCount);
+							record(`load: ${event.nativeEvent.pageCount} pages`);
+						}}
+						onPageChanged={(event) => {
+							setPage(event.nativeEvent.page);
+							record(`page: ${event.nativeEvent.page}`);
+						}}
+						onError={(event) => record(`error: ${event.nativeEvent.message}`)}
+						onPasswordRequired={() => record("password required")}
+						onScaleChanged={(event) => record(`scale: ${event.nativeEvent.scale.toFixed(2)}`)}
+					/>
+				) : (
+					<Text style={styles.placeholder}>{mounted ? "Loading…" : "Viewer unmounted"}</Text>
+				)}
+				{thumbnail ? <Image source={{ uri: thumbnail }} style={styles.thumbnail} /> : null}
+			</View>
+
+			<View style={styles.row}>
+				<Button label="Prev" disabled={page <= 1} onPress={() => ref.current?.prev()} />
+				<Text style={styles.pageLabel}>
+					{page} / {pageCount}
+				</Text>
+				<Button label="Next" disabled={pageCount === 0 || page >= pageCount} onPress={() => ref.current?.next()} />
+				<Button label="Go to 7" onPress={() => ref.current?.goToPage(7)} />
+			</View>
+
+			<View style={styles.row}>
+				<Button label="Thumbnail" onPress={makeThumbnail} />
+				<Button label="Share" onPress={share} />
+				<Button label={mounted ? "Unmount" : "Mount"} onPress={() => setMounted((value) => !value)} />
+				<Button
+					label="Clear cache"
+					onPress={() => clearCacheAsync().then(() => record("cache cleared"))}
+				/>
+			</View>
+
+			{documentId === "locked" ? (
+				<View style={styles.row}>
+					<TextInput
+						accessibilityLabel="Password"
+						value={passwordDraft}
+						onChangeText={setPasswordDraft}
+						placeholder="Password (expo)"
+						autoCapitalize="none"
+						autoCorrect={false}
+						secureTextEntry
+						returnKeyType="done"
+						onSubmitEditing={() => setPassword(passwordDraft)}
+						style={styles.input}
+					/>
+					<Button label="Unlock" onPress={() => setPassword(passwordDraft)} />
+				</View>
+			) : null}
+
+			<ScrollView style={styles.log}>
+				{log.map((line, index) => (
+					<Text key={`${index}-${line}`} style={styles.logLine}>
+						{line}
+					</Text>
+				))}
+			</ScrollView>
 		</View>
 	);
 }
 
-const styles = {
-	header: {
-		fontSize: 30,
-		margin: 20,
+function Button(props: { label: string; onPress: () => void; selected?: boolean; disabled?: boolean }) {
+	return (
+		<Pressable
+			accessibilityRole="button"
+			accessibilityLabel={props.label}
+			disabled={props.disabled}
+			onPress={props.onPress}
+			style={[styles.button, props.selected && styles.buttonSelected, props.disabled && styles.buttonDisabled]}
+		>
+			<Text style={[styles.buttonText, props.selected && styles.buttonTextSelected]}>{props.label}</Text>
+		</Pressable>
+	);
+}
+
+const styles = StyleSheet.create({
+	screen: { flex: 1, backgroundColor: "#f2f2f5" },
+	row: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 6, padding: 6 },
+	viewer: { flex: 1, margin: 6, borderRadius: 8, overflow: "hidden", backgroundColor: "#d9d9de" },
+	pdf: { flex: 1 },
+	placeholder: { margin: 20, color: "#555" },
+	thumbnail: {
+		position: "absolute",
+		right: 8,
+		bottom: 8,
+		width: 90,
+		height: 116,
+		borderWidth: 1,
+		borderColor: "#888",
 	},
-	groupHeader: {
-		fontSize: 20,
-		marginBottom: 20,
-	},
-	group: {
-		margin: 20,
-		backgroundColor: "#fff",
-		borderRadius: 10,
-		padding: 20,
-	},
-	container: {
-		flex: 1,
-		backgroundColor: "#eee",
-	},
-	view: {
-		flex: 1,
-		height: 200,
-	},
-};
+	pageLabel: { minWidth: 56, textAlign: "center", fontVariant: ["tabular-nums"] },
+	button: { paddingHorizontal: 12, paddingVertical: 8, borderRadius: 6, backgroundColor: "#fff" },
+	buttonSelected: { backgroundColor: "#1c1c1e" },
+	buttonDisabled: { opacity: 0.4 },
+	buttonText: { color: "#1c1c1e", fontWeight: "600" },
+	buttonTextSelected: { color: "#fff" },
+	input: { flex: 1, height: 38, paddingHorizontal: 10, borderRadius: 6, backgroundColor: "#fff" },
+	log: { maxHeight: 110, paddingHorizontal: 10 },
+	logLine: { fontFamily: Platform.select({ ios: "Menlo", default: "monospace" }), fontSize: 12, color: "#333" },
+});
