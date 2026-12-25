@@ -33,6 +33,7 @@ class ExpoPdfView(context: Context, appContext: AppContext) :
   }
 
   private var sourceUri: Uri? = null
+  private var requestedUrl: String? = null
   private var password: String? = null
   private var nativePasswordPrompt: Boolean = true
   private var passwordDialog: AlertDialog? = null
@@ -47,6 +48,9 @@ class ExpoPdfView(context: Context, appContext: AppContext) :
   private var pendingReload = false
   private var isDetached = false
   private var recycleAfterLoad = false
+  // Set when the view was recycled on detach; the next attach reloads the document.
+  private var reloadOnAttach = false
+  private var lastPage0: Int? = null
 
   fun setSource(value: String?) {
     if (value.isNullOrBlank()) return
@@ -54,10 +58,10 @@ class ExpoPdfView(context: Context, appContext: AppContext) :
     when {
       value.startsWith("http://") || value.startsWith("https://") -> downloadAndLoad(value)
       value.startsWith("content://") || value.startsWith("file://") -> {
-        sourceUri = Uri.parse(value); load()
+        requestedUrl = null; sourceUri = Uri.parse(value); load()
       }
-      value.startsWith("/") -> { sourceUri = Uri.fromFile(java.io.File(value)); load() }
-      else -> { sourceUri = Uri.parse(value); load() }
+      value.startsWith("/") -> { requestedUrl = null; sourceUri = Uri.fromFile(java.io.File(value)); load() }
+      else -> { requestedUrl = null; sourceUri = Uri.parse(value); load() }
     }
   }
 
@@ -85,8 +89,9 @@ class ExpoPdfView(context: Context, appContext: AppContext) :
       return
     }
     if (isDetached) {
-      // Don't kick off new work for a view that's no longer attached.
+      // Don't kick off new work for a view that's no longer attached; load when it returns.
       pendingReload = false
+      reloadOnAttach = sourceUri != null
       return
     }
 
@@ -114,22 +119,20 @@ class ExpoPdfView(context: Context, appContext: AppContext) :
   }
 
   private fun downloadAndLoad(url: String) {
+    requestedUrl = url
     Thread {
       try {
-        val dir = java.io.File(context.cacheDir, "ExpoPdfCache")
-        if (!dir.exists()) dir.mkdirs()
-        val name = (url.hashCode().toUInt().toString()) + ".pdf"
-        val dest = java.io.File(dir, name)
-        if (!dest.exists()) {
-          val conn = java.net.URL(url).openConnection()
-          conn.getInputStream().use { input ->
-            java.io.FileOutputStream(dest).use { output -> input.copyTo(output) }
-          }
+        val file = PdfCache.fetch(context.cacheDir, url)
+        post {
+          // Ignore a download that finished after the source moved on.
+          if (requestedUrl != url) return@post
+          sourceUri = Uri.fromFile(file)
+          load()
         }
-        sourceUri = Uri.fromFile(dest)
-        post { load() }
       } catch (t: Throwable) {
-        post { onError(mapOf("message" to (t.message ?: "Download failed"))) }
+        post {
+          if (requestedUrl == url) onError(mapOf("message" to (t.message ?: "Download failed")))
+        }
       }
     }.start()
   }
@@ -149,8 +152,7 @@ class ExpoPdfView(context: Context, appContext: AppContext) :
     }
     if (recycleAfterLoad) {
       recycleAfterLoad = false
-      try { pdfView.recycle() } catch (t: Throwable) { Log.w("ExpoPdf", "recycle failed", t) }
-      loaded = false
+      recycleForDetach()
     }
   }
 
@@ -186,7 +188,7 @@ class ExpoPdfView(context: Context, appContext: AppContext) :
     }
     if (recycleAfterLoad) {
       recycleAfterLoad = false
-      try { pdfView.recycle() } catch (t: Throwable) { Log.w("ExpoPdf", "recycle failed", t) }
+      recycleForDetach()
     }
   }
 
@@ -267,6 +269,13 @@ class ExpoPdfView(context: Context, appContext: AppContext) :
   override fun onAttachedToWindow() {
     super.onAttachedToWindow()
     isDetached = false
+    // Re-attached before the in-flight load finished: keep its result instead of recycling it.
+    recycleAfterLoad = false
+    if (reloadOnAttach) {
+      reloadOnAttach = false
+      initialPage0 = lastPage0 ?: initialPage0
+      load()
+    }
   }
 
   override fun onDetachedFromWindow() {
@@ -274,11 +283,18 @@ class ExpoPdfView(context: Context, appContext: AppContext) :
     isDetached = true
     pendingReload = false
     if (loaded) {
-      try { pdfView.recycle() } catch (t: Throwable) { Log.w("ExpoPdf", "recycle failed", t) }
-    } else {
+      recycleForDetach()
+    } else if (isLoading) {
       // Delay recycle until after the pending load finishes to avoid HandlerThread NPEs
       recycleAfterLoad = true
     }
+  }
+
+  private fun recycleForDetach() {
+    lastPage0 = if (loaded) pdfView.currentPage else lastPage0
+    try { pdfView.recycle() } catch (t: Throwable) { Log.w("ExpoPdf", "recycle failed", t) }
+    loaded = false
+    reloadOnAttach = sourceUri != null
   }
 }
 

@@ -12,25 +12,11 @@ import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
 import java.io.ByteArrayOutputStream
 import java.io.File
-import java.io.FileOutputStream
-import java.net.URL
 import android.graphics.pdf.PdfRenderer
 
 class ExpoPdfModule : Module() {
   override fun definition() = ModuleDefinition {
     Name("ExpoPdf")
-
-    Constants(
-      "PI" to Math.PI
-    )
-
-    Events("onChange")
-
-    Function("hello") { "Hello world! 👋" }
-
-    AsyncFunction("setValueAsync") { value: String ->
-      sendEvent("onChange", mapOf("value" to value))
-    }
 
     // Share a local file or a remote URL.
     AsyncFunction("shareAsync") { source: String ->
@@ -100,8 +86,7 @@ class ExpoPdfModule : Module() {
       val base = appContext.reactContext?.cacheDir
         ?: appContext.activityProvider?.currentActivity?.cacheDir
       if (base != null) {
-        val dir = File(base, "ExpoPdfCache")
-        dir.deleteRecursively()
+        PdfCache.dir(base).deleteRecursively()
       }
     }
 
@@ -133,16 +118,7 @@ class ExpoPdfModule : Module() {
       val base = appContext.reactContext?.cacheDir
         ?: appContext.activityProvider?.currentActivity?.cacheDir
         ?: throw IllegalStateException("No Android context available")
-      val dir = File(base, "ExpoPdfCache")
-      if (!dir.exists()) dir.mkdirs()
-      val name = (source.hashCode().toUInt().toString()) + ".pdf"
-      val dest = File(dir, name)
-      if (!dest.exists()) {
-        URL(source).openStream().use { input ->
-          FileOutputStream(dest).use { output -> input.copyTo(output) }
-        }
-      }
-      dest
+      PdfCache.fetch(base, source)
     } else toFileFromSource(source)
   }
 

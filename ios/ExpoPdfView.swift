@@ -308,29 +308,30 @@ class ExpoPdfView: ExpoView {
       return
     }
 
-    let task = URLSession.shared.dataTask(with: url) { data, response, error in
+    let requestedSource = currentSource
+    let task = URLSession.shared.dataTask(with: url) { [weak self] data, _, error in
+      guard let self else { return }
       if let error = error {
-        self.sendError("Network error: \(error.localizedDescription)")
+        self.sendError("Network error: \(error.localizedDescription)", ifSourceIs: requestedSource)
         return
       }
       guard let data = data else {
-        self.sendError("No data received from \(url.absoluteString)")
+        self.sendError("No data received from \(url.absoluteString)", ifSourceIs: requestedSource)
         return
       }
       if self.cachePolicy == "disk", let dest = self.cachedFileURL(for: url) {
-        do {
-          try self.ensureCacheDir()
-          try data.write(to: dest, options: .atomic)
-        } catch {
-          // ignore cache write errors
-        }
+        // Cache write failures only cost a re-download later.
+        try? self.ensureCacheDir()
+        try? data.write(to: dest, options: .atomic)
       }
       guard let doc = PDFDocument(data: data) else {
-        self.sendError("Failed to parse PDF from data at \(url.absoluteString)")
+        self.sendError("Failed to parse PDF from data at \(url.absoluteString)", ifSourceIs: requestedSource)
         return
       }
       DispatchQueue.main.async {
-        self.handleLoadedDocument(doc, sourceString: self.currentSource ?? url.absoluteString)
+        // Drop a response for a source that has since been replaced.
+        guard self.currentSource == requestedSource else { return }
+        self.handleLoadedDocument(doc, sourceString: requestedSource ?? url.absoluteString)
       }
     }
     task.resume()
@@ -403,6 +404,13 @@ class ExpoPdfView: ExpoView {
 
   private func sendError(_ message: String) {
     DispatchQueue.main.async {
+      self.onError(["message": message])
+    }
+  }
+
+  private func sendError(_ message: String, ifSourceIs source: String?) {
+    DispatchQueue.main.async {
+      guard self.currentSource == source else { return }
       self.onError(["message": message])
     }
   }
