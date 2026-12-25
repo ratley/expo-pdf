@@ -8,6 +8,7 @@ import android.net.Uri
 import android.os.ParcelFileDescriptor
 import android.util.Base64
 import androidx.core.content.FileProvider
+import expo.modules.kotlin.Queues
 import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
 import java.io.ByteArrayOutputStream
@@ -20,7 +21,7 @@ class ExpoPdfModule : Module() {
 
     // Share a local file or a remote URL.
     AsyncFunction("shareAsync") { source: String ->
-      val currentActivity = appContext.activityProvider?.currentActivity ?: return@AsyncFunction
+      val currentActivity = appContext.throwingActivity
       val intent = Intent(Intent.ACTION_SEND)
       if (source.startsWith("http://") || source.startsWith("https://")) {
         intent.type = "text/plain"
@@ -37,7 +38,7 @@ class ExpoPdfModule : Module() {
         intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
       }
       currentActivity.startActivity(Intent.createChooser(intent, "Share PDF"))
-    }
+    }.runOnQueue(Queues.MAIN)
 
     // Render first or specific page to a PNG data URL
     AsyncFunction("getPageThumbnailAsync") { params: Map<String, Any> ->
@@ -84,7 +85,7 @@ class ExpoPdfModule : Module() {
 
     AsyncFunction("clearCacheAsync") {
       val base = appContext.reactContext?.cacheDir
-        ?: appContext.activityProvider?.currentActivity?.cacheDir
+        ?: appContext.currentActivity?.cacheDir
       if (base != null) {
         PdfCache.dir(base).deleteRecursively()
       }
@@ -116,7 +117,7 @@ class ExpoPdfModule : Module() {
   private fun ensureLocalFile(source: String): File {
     return if (source.startsWith("http://") || source.startsWith("https://")) {
       val base = appContext.reactContext?.cacheDir
-        ?: appContext.activityProvider?.currentActivity?.cacheDir
+        ?: appContext.currentActivity?.cacheDir
         ?: throw IllegalStateException("No Android context available")
       PdfCache.fetch(base, source)
     } else toFileFromSource(source)

@@ -34,6 +34,7 @@ class ExpoPdfView(context: Context, appContext: AppContext) :
 
   private var sourceUri: Uri? = null
   private var requestedUrl: String? = null
+  private var loadingUri: Uri? = null
   private var password: String? = null
   private var nativePasswordPrompt: Boolean = true
   private var passwordDialog: AlertDialog? = null
@@ -53,15 +54,21 @@ class ExpoPdfView(context: Context, appContext: AppContext) :
 
   fun setSource(value: String?) {
     if (value.isNullOrBlank()) return
+    clearDocument()
     // Accept file://, content://, absolute file path, or http(s) (download to cache first).
     when {
       value.startsWith("http://") || value.startsWith("https://") -> downloadAndLoad(value)
-      value.startsWith("content://") || value.startsWith("file://") -> {
-        requestedUrl = null; sourceUri = Uri.parse(value); load()
-      }
-      value.startsWith("/") -> { requestedUrl = null; sourceUri = Uri.fromFile(java.io.File(value)); load() }
-      else -> { requestedUrl = null; sourceUri = Uri.parse(value); load() }
+      value.startsWith("content://") || value.startsWith("file://") -> { sourceUri = Uri.parse(value); load() }
+      value.startsWith("/") -> { sourceUri = Uri.fromFile(java.io.File(value)); load() }
+      else -> { sourceUri = Uri.parse(value); load() }
     }
+  }
+
+  private fun clearDocument() {
+    sourceUri = null
+    requestedUrl = null
+    lastPage0 = null
+    if (loaded) recycleDocument()
   }
 
   fun setPassword(p: String?) {
@@ -94,6 +101,7 @@ class ExpoPdfView(context: Context, appContext: AppContext) :
     }
 
     val uri = sourceUri ?: return
+    loadingUri = uri
     loaded = false
     isLoading = true
     pendingReload = false
@@ -137,20 +145,36 @@ class ExpoPdfView(context: Context, appContext: AppContext) :
   override fun loadComplete(nbPages: Int) {
     loaded = true
     isLoading = false
+    if (runQueuedWork()) return
     // If a native password dialog was visible and load succeeded, dismiss it
     passwordDialog?.dismiss()
     passwordDialog = null
     onLoad(mapOf("source" to (sourceUri?.toString() ?: ""), "pageCount" to nbPages))
-    // If another load request was queued while decoding, run it now.
-    if (pendingReload && !isDetached) {
+  }
+
+  /**
+   * Called when a load finishes either way. If the source changed, another load was requested,
+   * or the view was detached while decoding, handle that instead of reporting this result.
+   */
+  private fun runQueuedWork(): Boolean {
+    val stale = loadingUri != sourceUri
+    if ((pendingReload || stale) && !isDetached && sourceUri != null) {
       pendingReload = false
       load()
-      return
+      return true
+    }
+    if (stale) {
+      recycleAfterLoad = false
+      recycleDocument()
+      reloadOnAttach = isDetached && sourceUri != null
+      return true
     }
     if (recycleAfterLoad) {
       recycleAfterLoad = false
       recycleForDetach()
+      return true
     }
+    return false
   }
 
   override fun onPageChanged(page: Int, pageCount: Int) {
@@ -159,6 +183,7 @@ class ExpoPdfView(context: Context, appContext: AppContext) :
 
   override fun onError(t: Throwable) {
     isLoading = false
+    if (runQueuedWork()) return
     val msg = t.message ?: "Unknown error"
     val isPasswordError = msg.contains("password", ignoreCase = true)
     if (isPasswordError && nativePasswordPrompt) {
@@ -178,20 +203,10 @@ class ExpoPdfView(context: Context, appContext: AppContext) :
       }
     }
     onError(mapOf("message" to msg))
-    if (pendingReload && !isDetached) {
-      pendingReload = false
-      load()
-      return
-    }
-    if (recycleAfterLoad) {
-      recycleAfterLoad = false
-      recycleForDetach()
-    }
   }
 
   private fun showPasswordDialog(errorText: String?) {
-    val activity = appContext.activityProvider?.currentActivity
-    val ctx = activity ?: context
+    val ctx = appContext.currentActivity ?: return
 
     // Build content layout
     val container = LinearLayout(ctx).apply {
@@ -288,9 +303,13 @@ class ExpoPdfView(context: Context, appContext: AppContext) :
 
   private fun recycleForDetach() {
     lastPage0 = if (loaded) pdfView.currentPage else lastPage0
+    recycleDocument()
+    reloadOnAttach = sourceUri != null
+  }
+
+  private fun recycleDocument() {
     try { pdfView.recycle() } catch (t: Throwable) { Log.w("ExpoPdf", "recycle failed", t) }
     loaded = false
-    reloadOnAttach = sourceUri != null
   }
 }
 
