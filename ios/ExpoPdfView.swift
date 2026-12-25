@@ -110,6 +110,9 @@ class ExpoPdfView: ExpoView {
     if source.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
       return
     }
+    if source != currentSource {
+      pdfView.document = nil
+    }
     currentSource = source
     // data: URL (base64 or URL-encoded)
     if source.hasPrefix("data:") {
@@ -309,10 +312,14 @@ class ExpoPdfView: ExpoView {
     }
 
     let requestedSource = currentSource
-    let task = URLSession.shared.dataTask(with: url) { [weak self] data, _, error in
+    let task = URLSession.shared.dataTask(with: url) { [weak self] data, response, error in
       guard let self else { return }
       if let error = error {
         self.sendError("Network error: \(error.localizedDescription)", ifSourceIs: requestedSource)
+        return
+      }
+      if let http = response as? HTTPURLResponse, !(200..<300).contains(http.statusCode) {
+        self.sendError("HTTP \(http.statusCode) from \(url.absoluteString)", ifSourceIs: requestedSource)
         return
       }
       guard let data = data else {

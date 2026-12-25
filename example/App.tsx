@@ -163,6 +163,8 @@ function Viewer() {
 						autoCapitalize="none"
 						autoCorrect={false}
 						secureTextEntry
+						returnKeyType="done"
+						onSubmitEditing={() => setPassword(passwordDraft)}
 						style={styles.input}
 					/>
 					<Button label="Unlock" onPress={() => setPassword(passwordDraft)} />

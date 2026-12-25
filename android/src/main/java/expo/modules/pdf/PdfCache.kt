@@ -1,6 +1,8 @@
 package expo.modules.pdf
 
 import java.io.File
+import java.io.IOException
+import java.net.HttpURLConnection
 import java.net.URL
 
 internal object PdfCache {
@@ -21,10 +23,18 @@ internal object PdfCache {
   private fun downloadAtomically(url: String, dest: File) {
     val partial = File.createTempFile("download", ".part", dest.parentFile)
     try {
-      URL(url).openStream().use { input ->
-        partial.outputStream().use { output -> input.copyTo(output) }
+      val connection = URL(url).openConnection() as HttpURLConnection
+      try {
+        if (connection.responseCode !in 200..299) {
+          throw IOException("HTTP ${connection.responseCode} from $url")
+        }
+        connection.inputStream.use { input ->
+          partial.outputStream().use { output -> input.copyTo(output) }
+        }
+      } finally {
+        connection.disconnect()
       }
-      if (!partial.renameTo(dest)) throw java.io.IOException("Could not move download into the cache")
+      if (!partial.renameTo(dest)) throw IOException("Could not move download into the cache")
     } finally {
       partial.delete()
     }

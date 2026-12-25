@@ -61,6 +61,7 @@ public class ExpoPdfModule: Module {
       let drawScale = min(target.width / pageRect.width, target.height / pageRect.height)
       let drawSize = CGSize(width: pageRect.width * drawScale, height: pageRect.height * drawScale)
 
+      let pageImage = pdfPage.thumbnail(of: drawSize, for: .mediaBox)
       let format = UIGraphicsImageRendererFormat.default()
       format.scale = 1 // we already included scale in target size
       let renderer = UIGraphicsImageRenderer(size: target, format: format)
@@ -69,11 +70,7 @@ public class ExpoPdfModule: Module {
         ctx.cgContext.setFillColor(UIColor.white.cgColor)
         ctx.cgContext.fill(CGRect(origin: .zero, size: target))
         let origin = CGPoint(x: (target.width - drawSize.width)/2, y: (target.height - drawSize.height)/2)
-        ctx.cgContext.saveGState()
-        ctx.cgContext.translateBy(x: origin.x, y: origin.y)
-        ctx.cgContext.scaleBy(x: drawScale, y: drawScale)
-        pdfPage.draw(with: .mediaBox, to: ctx.cgContext)
-        ctx.cgContext.restoreGState()
+        pageImage.draw(in: CGRect(origin: origin, size: drawSize))
       }
 
       guard let data = image.pngData() else { throw GenericException("Failed to encode PNG") }
