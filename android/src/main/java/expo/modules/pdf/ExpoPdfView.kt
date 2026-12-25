@@ -48,7 +48,6 @@ class ExpoPdfView(context: Context, appContext: AppContext) :
   private var pendingReload = false
   private var isDetached = false
   private var recycleAfterLoad = false
-  // Set when the view was recycled on detach; the next attach reloads the document.
   private var reloadOnAttach = false
   private var lastPage0: Int? = null
 
@@ -89,7 +88,6 @@ class ExpoPdfView(context: Context, appContext: AppContext) :
       return
     }
     if (isDetached) {
-      // Don't kick off new work for a view that's no longer attached; load when it returns.
       pendingReload = false
       reloadOnAttach = sourceUri != null
       return
@@ -124,7 +122,6 @@ class ExpoPdfView(context: Context, appContext: AppContext) :
       try {
         val file = PdfCache.fetch(context.cacheDir, url)
         post {
-          // Ignore a download that finished after the source moved on.
           if (requestedUrl != url) return@post
           sourceUri = Uri.fromFile(file)
           load()
@@ -269,7 +266,6 @@ class ExpoPdfView(context: Context, appContext: AppContext) :
   override fun onAttachedToWindow() {
     super.onAttachedToWindow()
     isDetached = false
-    // Re-attached before the in-flight load finished: keep its result instead of recycling it.
     recycleAfterLoad = false
     if (reloadOnAttach) {
       reloadOnAttach = false

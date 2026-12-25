@@ -319,17 +319,14 @@ class ExpoPdfView: ExpoView {
         self.sendError("No data received from \(url.absoluteString)", ifSourceIs: requestedSource)
         return
       }
-      if self.cachePolicy == "disk", let dest = self.cachedFileURL(for: url) {
-        // Cache write failures only cost a re-download later.
-        try? self.ensureCacheDir()
-        try? data.write(to: dest, options: .atomic)
+      if self.cachePolicy == "disk" {
+        self.writeToCacheBestEffort(data, for: url)
       }
       guard let doc = PDFDocument(data: data) else {
         self.sendError("Failed to parse PDF from data at \(url.absoluteString)", ifSourceIs: requestedSource)
         return
       }
       DispatchQueue.main.async {
-        // Drop a response for a source that has since been replaced.
         guard self.currentSource == requestedSource else { return }
         self.handleLoadedDocument(doc, sourceString: requestedSource ?? url.absoluteString)
       }
@@ -454,6 +451,12 @@ class ExpoPdfView: ExpoView {
 
   private func cacheDirectoryURL() -> URL? {
     FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first?.appendingPathComponent("ExpoPdfCache", isDirectory: true)
+  }
+
+  private func writeToCacheBestEffort(_ data: Data, for url: URL) {
+    guard let dest = cachedFileURL(for: url) else { return }
+    try? ensureCacheDir()
+    try? data.write(to: dest, options: .atomic)
   }
 
   private func ensureCacheDir() throws {

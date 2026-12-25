@@ -10,8 +10,8 @@
 		"lint": "eslint src/",
 		"typecheck": "tsc --noEmit",
 		"prepare": "node internal/module_scripts/prepare.js",
-		"open:ios": "node internal/module_scripts/open-ios.js",
-		"open:android": "node internal/module_scripts/open-android.js"
+		"open:ios": "xed example/ios",
+		"open:android": "open -a \"Android Studio\" example/android"
 	},
 	"keywords": [
 		"react-native",
