@@ -5,7 +5,7 @@ import { Image, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, Vi
 import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
 
 const REMOTE_URL =
-	"https://raw.githubusercontent.com/ratley/expo-pdf/master/example/assets/test-pages.pdf";
+	"https://raw.githubusercontent.com/ratley/expo-pdf/1ff1fefc338b9b7ee560a1a1b9c26f9bb6fe3b42/example/assets/test-pages.pdf";
 
 type DocumentId = "local" | "locked" | "remote" | "missing";
 
